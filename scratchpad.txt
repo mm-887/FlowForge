@@ -1,0 +1,57 @@
+{
+  "name": "Rain alert",
+  "nodes": [
+    {
+      "id": "n1",
+      "type": "schedule_trigger",
+      "position": { "x": 100, "y": 200 },
+      "config": { "time": "08:00", "repeat": "daily" }
+    },
+    {
+      "id": "n2",
+      "type": "http_request",
+      "position": { "x": 300, "y": 200 },
+      "config": {
+        "method": "GET",
+        "url": "https://api.open-meteo.com/v1/forecast?latitude=25.44&longitude=81.85&daily=precipitation_probability_max&timezone=Asia/Kolkata"
+      }
+    },
+    {
+      "id": "n3",
+      "type": "condition",
+      "position": { "x": 500, "y": 200 },
+      "config": {
+        "left": "{{n2.output.daily.precipitation_probability_max.0}}",
+        "operator": "greater_than",
+        "right": 50
+      }
+    },
+    {
+      "id": "n4",
+      "type": "send_message",
+      "position": { "x": 700, "y": 150 },
+      "config": {
+        "channel": "telegram",
+        "to": "default",
+        "message": "Rain chance today is {{n2.output.daily.precipitation_probability_max.0}}%. Take an umbrella!"
+      }
+    }
+    {
+        "id": "n5"
+        "type": "send_message",
+        "position": { "x": 900, "y": 100 },
+        "config": {
+            "channel": "telegram",
+            "to": "default",
+            "message": "No rain today ☀️"
+        }
+    }
+  ],
+  "edges": [
+    { "id": "e1", "source": "n1", "target": "n2" },
+    { "id": "e2", "source": "n2", "target": "n3" },
+    { "id": "e3", "source": "n3", "target": "n4", "sourceHandle": "true" }
+    { "id": "e3", "source": "n3", "target": "n5", "sourceHandle": "false" }
+  ]
+}
+
