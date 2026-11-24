@@ -1,5 +1,16 @@
 from app.schemas import Workflow
 from app.validator import topological_order
+from dataclasses import dataclass, field
+from app.resolver import resolve
+import asyncio
+
+
+@dataclass
+class RunResult:
+    status: dict = field(default_factory=dict) 
+    context: dict = field(default_factory=dict)
+    errors: dict = field(default_factory=dict)
+    attempts: dict = field(default_factory=dict)  # node_id -> attempt count
 
 
 async def fake_handler(config, context, runtime):
@@ -21,17 +32,19 @@ HANDLERS = {
 
 
 async def run_workflow(
-    wf: Workflow, handlers: dict | None = None
-) -> tuple[dict[str, str], dict]:
-    """Run a workflow node by node. Returns (status, context).
+    wf: Workflow, handlers: dict | None = None, sleep=asyncio.sleep
+) -> RunResult:
+    """Run a workflow node by node and return a RunResult.
 
-    status:  node_id -> "success" | "skipped"
-    context: "trigger" plus node_id -> that node's output
-    handlers: optional override of HANDLERS (tests use this to force a branch)
+    status:   node_id -> "success" | "skipped" | "failed" | "cancelled"
+    context:  "trigger" plus node_id -> output of every node that ran
+    errors:   node_id -> message, for failed nodes only
+    attempts: node_id -> handler calls made (nodes whose handler ran)
     """
     handlers = HANDLERS if handlers is None else handlers
-    order, stuck = topological_order(wf)
+    order, _ = topological_order(wf)
     node_by_id = {node.id: node for node in wf.nodes}
+    aborted = False
 
     # Group edges by their source once, so each node can find its outgoing edges.
     outgoing = {node.id: [] for node in wf.nodes}
@@ -43,23 +56,57 @@ async def run_workflow(
     root_id = next(node.id for node in wf.nodes if node.type == "schedule_trigger")
     activated = {root_id}
 
-    context = {"trigger": {}}
-    status = {}
+    result = RunResult(context={"trigger": {}})
 
     for node_id in order:
+        if aborted:
+            result.status[node_id] = "cancelled"
+            continue
         if node_id not in activated:
-            status[node_id] = "skipped"
+            result.status[node_id] = "skipped"
             continue
 
         node = node_by_id[node_id]
         handler = handlers[node.type]
-        output, handle = await handler(node.config, context, None)
-        context[node_id] = output
-        status[node_id] = "success"
+
+        # Resolve placeholders ONCE, before any attempt. A missing value will not appear on a second try, so a ResolveError is never retried.
+        try:
+            config = resolve(node.config.model_dump(), result.context)
+        except Exception as e:
+            result.errors[node_id] = str(e)
+            result.status[node_id] = "failed"
+            aborted = True
+            continue
+
+        # Only nodes with a "retry" block (HTTP) retry; the rest get one attempt.
+        policy = config.get("retry")
+        max_attempts = policy["max_attempts"] if policy else 1
+
+        failed = False
+        attempt = 0
+        while True:
+            attempt += 1
+            result.attempts[node_id] = attempt
+            try:
+                output, handle = await handler(config, result.context, None)
+                break
+            except Exception as e:
+                if attempt >= max_attempts:
+                    result.errors[node_id] = str(e)
+                    result.status[node_id] = "failed"
+                    aborted = True
+                    failed = True
+                    break
+                await sleep(policy["delay_sec"] * 2 ** (attempt - 1))
+        if failed:
+            continue
+
+        result.context[node_id] = output
+        result.status[node_id] = "success"
 
         # Follow an edge if it is unconditional (None) or matches the chosen handle.
         for edge in outgoing[node_id]:
             if edge.source_handle is None or edge.source_handle == handle:
                 activated.add(edge.target)
-
-    return status, context
+    
+    return result

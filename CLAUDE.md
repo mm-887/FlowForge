@@ -62,5 +62,5 @@ Canvas with 5 node types (Trigger, HTTP, Condition, Agent, Notify), executor, ex
 - I write the core logic myself. Don't edit files unless I ask.
 - When I'm stuck, give hints in steps: concept → approach → pseudocode. Full code only if I ask for it.
 - Review my diffs: point out bugs and explain why, but let me fix them.
-- You may write boilerplate (config, CSS, Dockerfile) when I ask.
+- You may write boilerplate (config, CSS, Dockerfile) when I ask. Write all test files whenever needed and provide a clear summary of what was added.
 - During development, use a mock LLM provider; real Gemini calls only when I say so.
