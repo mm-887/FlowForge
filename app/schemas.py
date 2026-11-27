@@ -49,6 +49,13 @@ class SendMessageConfig(StrictModel):
     to: str
 
 
+class AgentConfig(StrictModel):
+    """Agent configuration schema."""
+    prompt: str = Field(min_length=1)
+    system_prompt: str | None = None
+    retry: RetryConfig = RetryConfig()
+
+
 class ScheduleTriggerNode(StrictModel):
     """Schedule trigger node schema."""
     id: str
@@ -81,6 +88,14 @@ class SendMessageNode(StrictModel):
     position: CanvasPosition = Field(default_factory=lambda: CanvasPosition(x=0.0, y=0.0))
 
 
+class AgentNode(StrictModel):
+    """Agent node schema."""
+    id: str
+    type: Literal["agent"] = "agent"
+    config: AgentConfig
+    position: CanvasPosition = Field(default_factory=lambda: CanvasPosition(x=0.0, y=0.0))
+
+
 class Edge(StrictModel):
     """Edge schema."""
     id: str
@@ -94,5 +109,5 @@ class Workflow(StrictModel):
     """Workflow schema."""
     version: int = Field(default=1, ge=1)
     name: str
-    nodes: list[Annotated[Union[ScheduleTriggerNode, HttpRequestNode, ConditionNode, SendMessageNode], Field(discriminator="type")]]
+    nodes: list[Annotated[Union[ScheduleTriggerNode, HttpRequestNode, ConditionNode, SendMessageNode, AgentNode], Field(discriminator="type")]]
     edges: list[Edge] = Field(default_factory=list)

@@ -1,4 +1,4 @@
-from app.handlers import run_condition, run_http_request, run_send_message, run_schedule_trigger
+from app.handlers import run_agent, run_condition, run_http_request, run_send_message, run_schedule_trigger
 from app.schemas import Workflow
 from app.validator import topological_order
 from dataclasses import dataclass, field
@@ -21,11 +21,12 @@ HANDLERS = {
     "http_request": run_http_request,
     "condition": run_condition,
     "send_message": run_send_message,
+    "agent": run_agent,
 }
 
 
 async def run_workflow(
-    wf: Workflow, handlers: dict | None = None, sleep=asyncio.sleep
+    wf: Workflow, handlers: dict | None = None, sleep=asyncio.sleep, runtime=None
 ) -> RunResult:
     """Run a workflow node by node and return a RunResult.
 
@@ -81,7 +82,7 @@ async def run_workflow(
             attempt += 1
             result.attempts[node_id] = attempt
             try:
-                output, handle = await handler(config, result.context, None)
+                output, handle = await handler(config, result.context, runtime)
                 break
             except Exception as e:
                 if attempt >= max_attempts:

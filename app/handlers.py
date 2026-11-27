@@ -1,5 +1,7 @@
 import httpx
 
+from app.llm import MockLLM
+
 
 class ConditionError(ValueError):
     """Raised when a condition cannot be evaluated (wrong types, unknown operator)."""
@@ -11,7 +13,7 @@ def _is_number(value) -> bool:
 
 
 async def run_schedule_trigger(config, context, runtime):
-    """Placeholder handler: succeeds with a fixed output, follows every edge."""
+    """Succeeds with a fixed output, follows every edge."""
     return {"ok": True}, None
 
 
@@ -85,3 +87,9 @@ async def run_http_request(config, context, runtime):
                 f"{method} {url} returned invalid JSON: {exc}"
             ) from exc
     return response.text, None
+
+
+async def run_agent(config, context, runtime):
+    provider = runtime.llm if runtime is not None else MockLLM()
+    text = await provider.complete(config["prompt"], system=config["system_prompt"])
+    return ({"text": text}, None)
