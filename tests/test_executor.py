@@ -137,7 +137,9 @@ def branching_workflow() -> Workflow:
 # --- the handler table ------------------------------------------------------
 
 def test_every_node_type_has_a_handler():
-    assert set(HANDLERS) == {"schedule_trigger", "http_request", "condition", "send_message"}
+    assert set(HANDLERS) == {
+        "schedule_trigger", "http_request", "condition", "send_message", "agent",
+    }
 
 
 # --- branching --------------------------------------------------------------

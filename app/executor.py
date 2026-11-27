@@ -1,3 +1,4 @@
+from app.handlers import run_condition, run_http_request, run_send_message, run_schedule_trigger
 from app.schemas import Workflow
 from app.validator import topological_order
 from dataclasses import dataclass, field
@@ -13,21 +14,13 @@ class RunResult:
     attempts: dict = field(default_factory=dict)  # node_id -> attempt count
 
 
-async def fake_handler(config, context, runtime):
-    """Placeholder handler: succeeds with a fixed output, follows every edge."""
-    return {"ok": True}, None
-
-
-async def fake_condition(config, context, runtime):
-    """Placeholder condition: always answers "true"."""
-    return {"result": True}, "true"
 
 
 HANDLERS = {
-    "schedule_trigger": fake_handler,
-    "http_request": fake_handler,
-    "condition": fake_condition,
-    "send_message": fake_handler,
+    "schedule_trigger": run_schedule_trigger,
+    "http_request": run_http_request,
+    "condition": run_condition,
+    "send_message": run_send_message,
 }
 
 
