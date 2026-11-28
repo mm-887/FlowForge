@@ -1,3 +1,4 @@
+
 from app.handlers import run_agent, run_condition, run_http_request, run_send_message, run_schedule_trigger
 from app.schemas import Workflow
 from app.validator import topological_order
@@ -25,8 +26,11 @@ HANDLERS = {
 }
 
 
+
+
+
 async def run_workflow(
-    wf: Workflow, handlers: dict | None = None, sleep=asyncio.sleep, runtime=None
+    wf: Workflow, handlers: dict | None = None, sleep=asyncio.sleep, runtime=None, recorder = None
 ) -> RunResult:
     """Run a workflow node by node and return a RunResult.
 
@@ -52,16 +56,26 @@ async def run_workflow(
 
     result = RunResult(context={"trigger": {}})
 
+    
+    def finish(node_id, config=None, output=None):
+        """ Record the result of a node execution """
+        if recorder is not None:
+            recorder.step_finished(node_id, result.status[node_id], config, output, result.errors.get(node_id), result.attempts.get(node_id, 0))
+
     for node_id in order:
         if aborted:
             result.status[node_id] = "cancelled"
+            finish(node_id)
             continue
         if node_id not in activated:
             result.status[node_id] = "skipped"
+            finish(node_id)
             continue
 
         node = node_by_id[node_id]
         handler = handlers[node.type]
+        if recorder is not None:
+            recorder.step_started(node_id)
 
         # Resolve placeholders ONCE, before any attempt. A missing value will not appear on a second try, so a ResolveError is never retried.
         try:
@@ -70,6 +84,7 @@ async def run_workflow(
             result.errors[node_id] = str(e)
             result.status[node_id] = "failed"
             aborted = True
+            finish(node_id)
             continue
 
         # Only nodes with a "retry" block (HTTP) retry; the rest get one attempt.
@@ -93,14 +108,18 @@ async def run_workflow(
                     break
                 await sleep(policy["delay_sec"] * 2 ** (attempt - 1))
         if failed:
+            finish(node_id, config)
             continue
 
         result.context[node_id] = output
         result.status[node_id] = "success"
-
+        finish(node_id, config, output)
         # Follow an edge if it is unconditional (None) or matches the chosen handle.
         for edge in outgoing[node_id]:
             if edge.source_handle is None or edge.source_handle == handle:
                 activated.add(edge.target)
     
     return result
+
+
+
