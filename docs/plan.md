@@ -2,6 +2,13 @@
 
 Scope: the basic features in [problem-statement.md](problem-statement.md). The Agent node and LangGraph come next, so nothing here may block them.
 
+## Status (updated 2026-11-29)
+
+- **Backend: done.** Build order steps 1–4 and 5a (§8). 315 tests pass, and a live run against real public APIs covered 28 scenarios, from a 1-node graph to a 12-node chain, plus intentional failures.
+- **Frontend: next.** Build order step 5b.
+- The API contract the frontend builds on is in [api.md](api.md).
+- Parts of this plan that are deliberately left for later are marked _later_ below.
+
 ## 1. UI
 
 - **Sidebar with 5 blocks:** Schedule Trigger, HTTP Request, Condition, Send Message (Notify), and Agent. The Agent block is visible but disabled for now.
@@ -71,26 +78,40 @@ Checks:
   - A placeholder inside other text is inserted as a string.
   - A path that doesn't exist fails the step.
 - **Failure:** each node runs inside try/except. Once retries are used up, the node is marked `failed`, the run stops, and every node not yet run is marked `cancelled`.
-- **Retry:** follows each node's `retry` setting, with exponential backoff (`delay * 2^attempt`).
+- **Retry:** follows each node's `retry` setting, with exponential backoff (`delay * 2^(attempt-1)`).
   - Retried: network errors, timeouts and 5xx responses.
   - Not retried: 4xx responses, Condition errors and template errors.
-- **Async only:** use `httpx.AsyncClient` with a timeout and `asyncio.sleep`; never `requests` or `time.sleep`. Each run also has an overall time limit.
-- **Running a workflow:** `POST /workflows/{id}/run` creates the run row, starts a background asyncio task and returns the `run_id` at once.
-- **Live status:** the UI follows the run over SSE, or polls `GET /runs/{id}`.
-- **Startup:** any run still marked `running` is changed to `failed` with the error "interrupted".
-- **Schedules:** APScheduler runs inside the app.
+  - **Known gap:** template errors are never retried, as planned. But a node with a `retry` block currently retries _every_ handler error, 4xx responses included. Fix this when the HTTP error policy (§7.1) is revisited.
+- **Async only:** use `httpx.AsyncClient` with a timeout (10 s now) and `asyncio.sleep`; never `requests` or `time.sleep`. _Later:_ an overall time limit per run.
+- **Running a workflow:** `POST /api/workflows/{id}/run` creates the run row as `pending` and returns `run_id` at once (202).
+  - **Now:** the run executes through FastAPI `BackgroundTasks`, behind the `run_in_background` wrapper. It depends only on the engine and the run id, so it can move to a queue later.
+  - _Later:_ switch to `asyncio.create_task` with a registry of running tasks, when cancellation, the per-run time limit and a Stop button arrive.
+  - A run that is already `pending` or `running` blocks a new one with 409.
+- **Run errors:** `runs.error` is `"{node_id}: {message}"` from the first failed node, which the UI uses to highlight it. If the wrapper itself crashes, the run is failed with `"{ExceptionType}: {message}"`.
+- **Live status:** the UI polls `GET /api/runs/{id}` every 0.5–1 s. _Later:_ SSE, if polling proves too slow.
+- **Startup:** any run still marked `pending` **or** `running` is changed to `failed` with the error "interrupted", and its steps stuck in `running` are failed too.
+- **Schedules** _(later)_: APScheduler runs inside the app. For now every run is manual, including on scheduled workflows.
   - Editing or disabling a workflow reschedules or removes its job.
   - Only one scheduler may run, so be careful with `--reload` and with multiple workers.
   - If the previous run of the same workflow is still going when the next one fires, the new run is skipped.
 
 ## 5. Data model (SQLite + SQLAlchemy)
 
-| Table       | Fields                                                                                                                                                                                                               |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `users`     | id, email, password_hash, created_at                                                                                                                                                                                 |
-| `workflows` | id, user_id, name, graph_json, valid, enabled, version, updated_at                                                                                                                                                   |
-| `runs`      | id, workflow_id, graph_snapshot, triggered_by (`manual` / `schedule` / `webhook`), status (`queued` / `running` / `success` / `failed`), started_at, ended_at, error                                                 |
-| `steps_run` | id, run_id, node_id, node_type, status, attempts, input (config after placeholders were filled in, with secrets removed), output (a valid shortened version plus a `truncated` flag), error, started_at, duration_ms |
+What exists now (`app/db.py`):
+
+| Table       | Fields |
+| ----------- | ------ |
+| `workflows` | id, user_id, name, graph (JSON, stored exactly as sent), valid, errors (JSON list), created_at, updated_at |
+| `runs`      | id, workflow_id, user_id, status (`pending` / `running` / `success` / `failed`), snapshot (JSON), triggered_by (default `manual`), error, created_at, started_at, finished_at |
+| `steps_run` | id, run_id, node_id, status, attempts, input (config after placeholders were filled in), output, error, started_at, finished_at |
+
+_Later_, from the original design:
+
+- a `users` table (email, password_hash), once real auth replaces `DEV_USER`
+- `workflows.enabled` and `workflows.version`, with the scheduler
+- `steps_run.node_type`, and `duration_ms` (derivable from the two times)
+- secrets removed from `input`, and `output` shortened with a `truncated` flag
+- Alembic migrations. Until then, `create_all` never alters an existing table, so delete `flowforge.db` after a model change.
 
 - **Step statuses:**
 
@@ -119,20 +140,38 @@ Checks:
 ## 7. Open decisions
 
 1. Is an HTTP non-2xx response a failure, or a per-node "fail on error status" setting?
+   **Decided for now:** any non-2xx response fails the node, and the node's `retry` setting applies. A per-node setting can come later. See the retry gap in §4.
 2. Where do credentials live? One option is a per-user credentials table that config refers to by id. Whichever is chosen, it also decides what `"to": "default"` in Send Message means and how secrets are kept out of run snapshots and `steps_run.input`.
+   **Also affects error text:** HTTP errors include the full URL (`"n2: GET https://... failed with status 404"`), so a key passed in a query string would be stored in `runs.error` and `steps_run.error` and shown in the UI. The credentials design has to cover error messages too.
 
 Known and accepted for now:
 
 - A retried Notify can send its message twice.
 - The HTTP node can reach internal addresses (SSRF), which is low priority until deployment.
+- A timeout's error text is `ReadTimeout('')`, because httpx timeouts have an empty message. A readable "timed out after 10 s" belongs in `run_http_request`.
+- The 409 check and the run creation aren't atomic, so two requests arriving at the same instant could both start a run. Fine for one user; a lock or a database constraint closes it later.
+- Polling costs about 200 ms per request under load, because every step write commits to SQLite. Fine at this scale.
 
 ## 8. Build order
 
-1. Pydantic models and the validator (Kahn's algorithm).
-2. The executor loop with fake handlers, tested against the graphs below.
-3. The real handlers: HTTP, Condition and Notify, plus a mock LLM provider.
-4. The `runs` and `steps_run` tables, writing rows as each step starts.
-5. API endpoints and background runs, then canvas colouring and the history page.
+1. ✅ Pydantic models and the validator (Kahn's algorithm).
+2. ✅ The executor loop with fake handlers, tested against the graphs below.
+3. ✅ The real handlers: HTTP, Condition and Notify, plus a mock LLM provider.
+4. ✅ The `runs` and `steps_run` tables, writing rows as each step starts.
+5. API and UI:
+   - **5a ✅** API endpoints and background runs (contract in [api.md](api.md)).
+   - **5b, next:** the frontend, one piece at a time:
+
+| # | Piece | Done when |
+|---|---|---|
+| F0 | Install `@xyflow/react` and `react-router`; add the Vite `/api` proxy | the dev server reaches `/api/workflows` |
+| F1 | API client and TypeScript types from [api.md](api.md) | `tsc -b` passes |
+| F2 | `toWorkflow` / `fromWorkflow`: canvas ↔ JSON, strip React Flow keys, `sourceHandle: null` → no key | unit tests pass (Vitest, to be added) |
+| F3 | Editor page: sidebar with 5 blocks (Agent disabled), a config panel per node, save and load, `errors` shown | a saved graph reloads identically |
+| F4 | Run button, polling, step colours (§5) | the 12-node chain colours node by node |
+| F5 | History page: paged list with `next_before`, run detail with steps | paging walks every run once |
+
+**Next milestone** (gets its own plan): the Agent node and LangGraph replacing the queue executor (§6), the real Gemini provider, credentials (§7.2), the scheduler, real auth behind `get_current_user`, cancellation with a Stop button, and Alembic.
 
 ## 9. Test graphs
 
@@ -142,3 +181,13 @@ Known and accepted for now:
 - HTTP endpoint that returns 500: retries happen, the node ends `failed`, and the nodes after it are `cancelled`.
 - A cycle, an orphan node and a placeholder pointing at a node that doesn't exist: validation rejects each one.
 - Restarting the server during a run: the run becomes `failed` with the error "interrupted".
+
+All of the above are covered by the automated tests. These were also checked live against real public APIs on 2026-11-29, and they make good demo graphs for the frontend:
+
+- Fan-out from the trigger to 4 HTTP nodes, then fan-in to one message: the message runs once, after all four.
+- A list index in a placeholder (`{{n4.output.0.name}}`) and an HTML (non-JSON) response stored as text.
+- A 12-node chain: polling shows each step land in turn.
+- A 503 with `max_attempts: 3`: 3 attempts, then `failed`, then the next node is `cancelled`.
+- A 10 s timeout, with a second Run click while it's going: 409.
+- Repairing an invalid workflow with PUT: same id, then the run succeeds.
+- Paging the history 4 at a time: every run once, newest first.
