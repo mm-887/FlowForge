@@ -1,5 +1,4 @@
 export type WorkflowSummary = {
-  // list item
   id: number;
   name: string;
   valid: boolean;
@@ -7,12 +6,10 @@ export type WorkflowSummary = {
 };
 
 export type SaveResult = WorkflowSummary & {
-  // POST and PUT response
-  errors: string[]; // [] when valid
+  errors: string[];
 };
 
 export type WorkflowDetail = SaveResult & {
-  // GET by id
   graph: object; // exactly the body that was saved, extra keys included
 };
 
@@ -25,12 +22,11 @@ export type StepStatus =
   | "cancelled";
 
 export type RunSummary = {
-  // run list item
   id: number;
   workflow_id: number | null;
   status: RunStatus;
   error: string | null; // "n2: GET ... failed with status 404", or "interrupted"
-  triggered_by: string; // "manual" for now
+  triggered_by: string;
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
@@ -44,7 +40,7 @@ export type Step = {
   error: string | null;
   attempts: number; // 0 = the handler never ran (e.g. a placeholder failed)
   started_at: string;
-  finished_at: string | null; // null while running
+  finished_at: string | null;
 };
 
 export type RunDetail = RunSummary & {

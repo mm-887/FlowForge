@@ -37,7 +37,6 @@ async function failure(promise: Promise<unknown>): Promise<ApiError> {
   throw new Error("expected the request to reject, but it resolved");
 }
 
-// The URL and options of the first fetch call.
 function lastCall() {
   const [path, options] = fetchMock.mock.calls[0];
   return { path: path as string, options: options as RequestInit | undefined };
@@ -155,7 +154,7 @@ describe("requests", () => {
     reply(200, summaries);
     await expect(listWorkflows()).resolves.toEqual(summaries);
     expect(lastCall().path).toBe("/api/workflows");
-    expect(lastCall().options?.method).toBeUndefined(); // plain GET
+    expect(lastCall().options?.method).toBeUndefined();
   });
 
   it("getWorkflow: GET /api/workflows/{id}", async () => {

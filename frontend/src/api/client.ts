@@ -42,7 +42,7 @@ function messagesFromDetail(detail: unknown): string[] {
     }
   }
 
-  return ["Request failed"]; // fallback for anything else
+  return ["Request failed"];
 }
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {

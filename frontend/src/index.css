@@ -50,13 +50,17 @@
   }
 }
 
+/* Size the page from its parent chain, not from 100vh/100svh: viewport units
+   can be taller than the visible area (browser bars, zoom, window frames) and
+   push the bottom and right edges off-screen. */
+html,
+body {
+  height: 100%;
+}
+
 #root {
-  width: 1126px;
-  max-width: 100%;
-  margin: 0 auto;
-  text-align: center;
-  border-inline: 1px solid var(--border);
-  min-height: 100svh;
+  width: 100%;
+  height: 100%;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;

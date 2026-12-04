@@ -1,0 +1,166 @@
+.history {
+  max-width: 1000px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 16px 20px 40px;
+  box-sizing: border-box;
+  text-align: left;
+}
+
+.history-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.history-header h1 {
+  margin: 0;
+  font-size: 22px;
+}
+
+.history h2 {
+  font-size: 17px;
+  margin: 20px 0 8px;
+}
+
+.history-note {
+  color: #6b7280;
+}
+
+.history .btn {
+  text-decoration: none;
+  display: inline-block;
+}
+
+.history-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.history-table th,
+.history-table td {
+  padding: 8px 10px;
+  text-align: left;
+  border-bottom: 1px solid #e5e7eb;
+  vertical-align: top;
+}
+
+.history-table th {
+  font-weight: 600;
+  color: #4b5563;
+}
+
+.history-error {
+  color: #b91c1c;
+  word-break: break-word;
+}
+
+.history-more {
+  margin-top: 14px;
+}
+
+/* status badges: run and step statuses share the palette of the canvas */
+.badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: #e5e7eb;
+  color: #374151;
+}
+
+.badge--success {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.badge--failed {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.badge--running,
+.badge--pending {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.badge--skipped,
+.badge--cancelled {
+  background: #f3f4f6;
+  color: #6b7280;
+}
+
+.run-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 16px;
+  margin: 0 0 12px;
+}
+
+.run-facts dt {
+  color: #6b7280;
+}
+
+.run-facts dd {
+  margin: 0;
+}
+
+.run-error {
+  margin: 6px 0;
+  padding: 8px 10px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 6px;
+  color: #991b1b;
+  word-break: break-word;
+}
+
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.step {
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+
+.step-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.step-meta {
+  color: #6b7280;
+  font-size: 13px;
+}
+
+.step details {
+  margin-top: 6px;
+}
+
+.step summary {
+  cursor: pointer;
+  color: #4b5563;
+  font-size: 13px;
+}
+
+.step pre {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  background: #f9fafb;
+  border-radius: 6px;
+  overflow: auto;
+  max-height: 260px;
+  font-size: 12px;
+}
