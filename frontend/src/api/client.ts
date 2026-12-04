@@ -45,7 +45,34 @@ function messagesFromDetail(detail: unknown): string[] {
   return ["Request failed"];
 }
 
+// Where the session token comes from. The auth layer (Clerk) installs a getter
+// once it is ready; until then, and in tests, requests go out without a token.
+// The client stays free of any Clerk import, so it can be tested on its own.
+type TokenGetter = () => Promise<string | null>;
+let tokenGetter: TokenGetter | null = null;
+
+export function setTokenGetter(getter: TokenGetter | null) {
+  tokenGetter = getter;
+}
+
+/** The current token, or null. A failing getter means "no token", never a crash. */
+async function currentToken(): Promise<string | null> {
+  if (tokenGetter === null) return null;
+  try {
+    return await tokenGetter();
+  } catch {
+    return null;
+  }
+}
+
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
+  const token = await currentToken();
+  if (token !== null) {
+    const headers = new Headers(options?.headers);
+    headers.set("Authorization", `Bearer ${token}`);
+    options = { ...options, headers };
+  }
+
   let res: Response;
   try {
     res = await fetch(path, options);

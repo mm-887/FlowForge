@@ -11,7 +11,8 @@ when a workflow is invalid.
 
 How the tests reach the app (the three "seams", all in app/deps.py)
     get_engine()        -> the SQLAlchemy engine.   Tests: a fresh in-memory one.
-    get_current_user()  -> the user id (str).        Default: DEV_USER.
+    get_current_user()  -> the user id (str).        Real: the Clerk token's `sub`
+                           (tested in test_auth.py). Here: always overridden.
     get_runtime()       -> the executor's runtime.   Default: None (real network).
                            Tests: an object with .transport (httpx.MockTransport),
                            so no test ever touches the internet.
@@ -129,13 +130,12 @@ def weather_transport(status=200):
 
 @contextmanager
 def api(engine, user=None, status=200):
-    """A TestClient wired to `engine`, acting as `user` (default: no override,
-    so the app's own default user), with a fake weather API behind the HTTP node.
-    Only one api(...) can be open at a time, so use them one after another."""
+    """A TestClient wired to `engine`, acting as `user` (default: DEV_USER; the real
+    token check is tested in test_auth.py), with a fake weather API behind the
+    HTTP node. Only one api(...) can be open at a time, so use them one after another."""
     app.dependency_overrides[get_engine] = lambda: engine
     app.dependency_overrides[get_runtime] = lambda: Runtime(weather_transport(status))
-    if user is not None:
-        app.dependency_overrides[get_current_user] = lambda: user
+    app.dependency_overrides[get_current_user] = lambda: user if user is not None else DEV_USER
     try:
         yield TestClient(app)
     finally:
@@ -196,10 +196,6 @@ def database_url(url):
 
 # --- the seams and the startup ----------------------------------------------
 
-def test_the_default_user_is_the_dev_user():
-    assert get_current_user() == DEV_USER
-
-
 def test_the_default_runtime_is_none_meaning_the_real_network():
     assert get_runtime() is None
 
@@ -210,7 +206,7 @@ def test_routes_live_under_the_api_prefix():
         assert client.get("/workflows").status_code == 404
 
 
-def test_requests_default_to_the_dev_user():
+def test_rows_are_stored_under_the_current_user():
     engine = make_engine()
     with api(engine) as client:
         workflow = save(client)
@@ -223,9 +219,13 @@ def test_requests_default_to_the_dev_user():
 def test_startup_creates_the_tables_in_database_url():
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         path = Path(tmp) / "app.db"
-        with database_url("sqlite:///" + path.as_posix()):
-            with TestClient(app) as client:               # runs the lifespan
-                response = client.get("/api/workflows")
+        app.dependency_overrides[get_current_user] = lambda: DEV_USER
+        try:
+            with database_url("sqlite:///" + path.as_posix()):
+                with TestClient(app) as client:               # runs the lifespan
+                    response = client.get("/api/workflows")
+        finally:
+            app.dependency_overrides.clear()
         assert path.exists()
     assert response.status_code == 200
     assert response.json() == []
@@ -245,9 +245,13 @@ def test_startup_fails_runs_that_were_interrupted():
             session.commit()
         engine.dispose()
 
-        with database_url(url):
-            with TestClient(app) as client:
-                seen = {i: client.get(f"/api/runs/{i}").json() for i in (running, queued, done)}
+        app.dependency_overrides[get_current_user] = lambda: DEV_USER
+        try:
+            with database_url(url):
+                with TestClient(app) as client:
+                    seen = {i: client.get(f"/api/runs/{i}").json() for i in (running, queued, done)}
+        finally:
+            app.dependency_overrides.clear()
 
     assert seen[running]["status"] == "failed" and seen[running]["error"] == "interrupted"
     assert seen[running]["steps"][0]["status"] == "failed"

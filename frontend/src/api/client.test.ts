@@ -6,6 +6,7 @@ import {
   getWorkflow,
   listRuns,
   listWorkflows,
+  setTokenGetter,
   startRun,
   updateWorkflow,
 } from "./client";
@@ -244,5 +245,72 @@ describe("listRuns query string", () => {
   it("never sends the text 'undefined'", async () => {
     await listRuns({ workflowId: undefined, limit: 20 });
     expect(lastCall().path).toBe("/api/runs?limit=20");
+  });
+});
+
+describe("session token", () => {
+  afterEach(() => {
+    setTokenGetter(null); // the getter is module state: never leak it into other tests
+  });
+
+  function sentHeaders(): Headers {
+    return new Headers(lastCall().options?.headers);
+  }
+
+  it("sends no Authorization header when no getter is installed", async () => {
+    reply(200, []);
+    await listWorkflows();
+    expect(sentHeaders().has("Authorization")).toBe(false);
+  });
+
+  it("sends the token as a Bearer header", async () => {
+    setTokenGetter(async () => "abc.def.ghi");
+    reply(200, []);
+    await listWorkflows();
+    expect(sentHeaders().get("Authorization")).toBe("Bearer abc.def.ghi");
+  });
+
+  it("asks for a fresh token on every request", async () => {
+    const getter = vi.fn().mockResolvedValueOnce("first").mockResolvedValueOnce("second");
+    setTokenGetter(getter);
+    reply(200, []);
+    reply(200, []);
+    await listWorkflows();
+    await listWorkflows();
+    expect(getter).toHaveBeenCalledTimes(2);
+    expect(new Headers(fetchMock.mock.calls[1][1]?.headers).get("Authorization")).toBe("Bearer second");
+  });
+
+  it("sends no header when the getter returns null (signed out)", async () => {
+    setTokenGetter(async () => null);
+    reply(200, []);
+    await listWorkflows();
+    expect(sentHeaders().has("Authorization")).toBe(false);
+  });
+
+  it("still sends the request when the getter throws", async () => {
+    setTokenGetter(async () => {
+      throw new Error("clerk not ready");
+    });
+    reply(200, []);
+    await expect(listWorkflows()).resolves.toEqual([]);
+    expect(sentHeaders().has("Authorization")).toBe(false);
+  });
+
+  it("keeps the other headers when adding the token", async () => {
+    setTokenGetter(async () => "tok");
+    reply(201, { id: 1, name: "w", valid: true, errors: [], updated_at: "" });
+    await createWorkflow({ name: "w" });
+    const headers = sentHeaders();
+    expect(headers.get("Content-Type")).toBe("application/json");
+    expect(headers.get("Authorization")).toBe("Bearer tok");
+    expect(lastCall().options?.method).toBe("POST");
+  });
+
+  it("reports a 401 from the server as an ApiError", async () => {
+    reply(401, { detail: "Not signed in" });
+    const error = await failure(listWorkflows());
+    expect(error.status).toBe(401);
+    expect(error.messages).toEqual(["Not signed in"]);
   });
 });

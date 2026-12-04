@@ -4,7 +4,9 @@ from app.api import router
 from fastapi import FastAPI
 from sqlalchemy import create_engine
 from app.db import create_tables, sweep_interrupted
+from app.env import load_env
 
+load_env()  # .env -> os.environ, before anything reads settings
 
 
 @asynccontextmanager

@@ -1,3 +1,4 @@
+import { UserButton } from "@clerk/react";
 import { Link } from "react-router";
 import type { WorkflowSummary } from "../api/types";
 
@@ -77,6 +78,9 @@ export default function Toolbar(props: Props) {
         <span className="toolbar-status" role="status" title={status}>
           {status}
         </span>
+
+        <UserButton />
+
       </div>
 
       {errors.length > 0 && (
